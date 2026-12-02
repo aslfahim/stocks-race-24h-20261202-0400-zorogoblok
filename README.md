@@ -9,13 +9,14 @@ Entry for [Race a tokenized stock trading bot live for 24 hours](https://make.fu
 Buy the dip in NVDAX and TSLAX, sell the bounce back in tranches.
 
 - **Entry** (up to 50% of equity per symbol): RSI(14) < 30 **and** price
-  more than 2 standard deviations below its 20-bar mean (Bollinger
-  z < −2.0) — a stretched dip — **or** a sharp 10-bar plunge of −50 bps
+  more than 1.8 standard deviations below its 20-bar mean (Bollinger
+  z < −1.8) — a stretched dip — **or** a sharp 10-bar plunge of −50 bps
   or more (snap-back trigger).
-- **Exit** (measured from the position's average fill price): sell half
-  at +75 bps, half of the remainder at +120 bps, the rest at a +180 bps
-  profit target; hard stop at −150 bps; time stop after 960 bars; a
-  5-bar cooldown follows every full exit.
+- **Exit** (measured from the position's average fill price): sell a
+  third at +75 bps, a third at +120 bps, a third at +160 bps, a third
+  at +200 bps, the rest at a profit target (+220 bps NVDAX, +180 bps
+  TSLAX — NVDAX's bounces run further); hard stop at −175 bps; time
+  stop after 960 bars; a 5-bar cooldown follows every exit.
 - **Universe**: NVDAX and TSLAX only. QQQX / SPYX are left alone — their
   60-bar moves barely exceed the ~42 bps round-trip cost, so dip-buying
   them is fee-negative.
@@ -26,14 +27,20 @@ bounce has to be worth more than the toll.
 
 ## Local dev grade (kit `grade-local`, process driver)
 
-- Net PnL: **+$7.67** (target ≥ +$10, must be > $0)
-- Trades: **25** (target 25–60; race guardrail needs ≥ 20)
-- Max drawdown: **1.24%** (target ≤ 10%; race guardrail ≤ 25%)
-- Net PnL at 2x fees: **−$0.40** (fees total ~$8.07; see notes — the
-  2x-fees bar is the one target this entry does not clear, because 25
-  trades at ~$500 notional pay ~$8 in fees and the edge per trade is
-  thin; the low-trade variants that clear 2x fees make only 11–16
-  trades and would risk the ≥ 20-trade race guardrail)
+- Net PnL: **+$12.26** (target ≥ +$10, must be > $0)
+- Trades: **28** (target 25–60; race guardrail needs ≥ 20)
+- Max drawdown: **1.03%** (target ≤ 10%; race guardrail ≤ 25%)
+- Net PnL at 2x fees: **+$6.20** (fees $6.06)
+- Deterministic: two runs, action logs match byte for byte
+  (`l1.reproduced: true`); 0 rejected orders; win rate 83.3%
+- Per symbol: NVDAX +$5.86 (20 trades), TSLAX +$6.40 (8 trades)
+
+Tuning note: the family around these parameters is a plateau, not a
+knife edge — neighbouring settings (NVDAX target 200–220, three or four
+exit stages, Bollinger z −1.8…−2.0, stop −150…−175) all grade
++$8.40…+$12.26 with 25–32 trades and maxDD ≤ 1.6%. The chosen point
+sits mid-plateau. QQQX/SPYX variants were tested and dropped: they
+dilute PnL without adding useful trades.
 
 ## Layout
 
