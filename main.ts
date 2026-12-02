@@ -2,13 +2,13 @@
 //
 // Strategy: buy NVDAX / TSLAX dips and sell the bounce back in tranches.
 //   Entry (one position per symbol, half of equity):
-//     * RSI(14) < 30 AND price more than 2 std below its 20-bar mean
-//       (Bollinger z < -2.0), i.e. a stretched dip; OR
+//     * RSI(14) < 30 AND price more than 1.8 std below its 20-bar mean
+//       (Bollinger z < -1.8), i.e. a stretched dip; OR
 //     * a sharp 10-bar plunge of -50 bps or more (snap-back trigger).
 //   Exit (per unit of the position's average fill price):
-//     * sell half at +75 bps, half of the rest at +120 bps, the rest at
-//       +180 bps profit target; hard stop at -150 bps; time stop after
-//       960 bars. A 5-bar cooldown follows every full exit.
+//     * sell a third at +75 bps, a third at +120 bps, a third at +160 bps,
+//       the rest at a +180 bps profit target; hard stop at -175 bps;
+//       time stop after 960 bars. A 5-bar cooldown follows every exit.
 //   QQQX / SPYX are left alone: their 60-bar moves barely exceed the
 //   ~42 bps round-trip cost, so dip-buying them is fee-negative.
 //
@@ -26,14 +26,13 @@ import type { BarsState, Batch, OrderInput } from './vendor/makefun-bars.ts';
 const RSI_PERIOD = 14;
 const RSI_MAX = 30;
 const BB_PERIOD = 20;
-const BB_Z_MAX = -2.0;
+const BB_Z_MAX = -1.8;
 const SNAP_BARS = 10;
 const SNAP_BPS = -50; // 10-bar return at or below this buys the plunge
 const SIZE_BPS = 5000; // buy up to 50% of equity per symbol
-const PARTIAL_1_BPS = 75; // sell half the position here
-const PARTIAL_2_BPS = 120; // sell half of what is left here
+const STAGE_BPS = [75, 120, 160]; // sell a third of the position at each
 const TARGET_BPS = 180; // sell the rest here
-const STOP_BPS = -150; // hard stop on the average fill price
+const STOP_BPS = -175; // hard stop on the average fill price
 const TIME_STOP_BARS = 960;
 const COOLDOWN_BARS = 5;
 const MAX_SLIPPAGE_BPS = 300;
@@ -56,8 +55,7 @@ interface SymState {
   qty: bigint; // open quantity (raw units)
   entrySeq: number; // batch seq of the first fill of this position
   peak: number; // highest close seen while holding
-  soldP1: boolean;
-  soldP2: boolean;
+  stagesDone: number; // how many of STAGE_BPS have been sold
   lastExitSeq: number; // batch seq of the last full exit
 }
 
@@ -75,8 +73,7 @@ function newSymState(): SymState {
     qty: 0n,
     entrySeq: -1,
     peak: 0,
-    soldP1: false,
-    soldP2: false,
+    stagesDone: 0,
     lastExitSeq: -1_000_000,
   };
 }
@@ -143,8 +140,7 @@ await runBars({
         if (s.qty === 0n) {
           s.entrySeq = batch.seq;
           s.peak = fillPrice;
-          s.soldP1 = false;
-          s.soldP2 = false;
+          s.stagesDone = 0;
         }
         const totalQty = s.qty + fillQty;
         s.avgPrice = totalQty === 0n
@@ -157,8 +153,7 @@ await runBars({
           s.qty = 0n;
           s.avgPrice = 0;
           s.lastExitSeq = batch.seq;
-          s.soldP1 = false;
-          s.soldP2 = false;
+          s.stagesDone = 0;
         }
       }
     }
@@ -189,20 +184,15 @@ await runBars({
         if (close > s.peak) s.peak = close;
         const retBps = ((close / s.avgPrice) - 1) * 10_000;
         const age = batch.seq - s.entrySeq;
-        if (retBps >= TARGET_BPS) {
+        if (s.stagesDone < STAGE_BPS.length && retBps >= STAGE_BPS[s.stagesDone]) {
+          // Sell a third of what is left at this stage of the bounce.
+          const third = heldQty / 3n;
+          if (third > 0n) {
+            orders.push({ side: 'sell', symbol, qty: third, max_slippage_bps: MAX_SLIPPAGE_BPS });
+            s.stagesDone += 1;
+          }
+        } else if (retBps >= TARGET_BPS) {
           orders.push({ side: 'sell', symbol, qty: heldQty, max_slippage_bps: MAX_SLIPPAGE_BPS });
-        } else if (!s.soldP1 && retBps >= PARTIAL_1_BPS) {
-          const half = heldQty / 2n;
-          if (half > 0n) {
-            orders.push({ side: 'sell', symbol, qty: half, max_slippage_bps: MAX_SLIPPAGE_BPS });
-            s.soldP1 = true;
-          }
-        } else if (s.soldP1 && !s.soldP2 && retBps >= PARTIAL_2_BPS) {
-          const half = heldQty / 2n;
-          if (half > 0n) {
-            orders.push({ side: 'sell', symbol, qty: half, max_slippage_bps: MAX_SLIPPAGE_BPS });
-            s.soldP2 = true;
-          }
         } else if (retBps <= STOP_BPS || age >= TIME_STOP_BARS) {
           orders.push({ side: 'sell', symbol, qty: heldQty, max_slippage_bps: MAX_SLIPPAGE_BPS });
         }
