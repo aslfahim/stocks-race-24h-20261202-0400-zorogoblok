@@ -7,8 +7,10 @@
 //     * a sharp 10-bar plunge of -50 bps or more (snap-back trigger).
 //   Exit (per unit of the position's average fill price):
 //     * sell a third at +75 bps, a third at +120 bps, a third at +160 bps,
-//       the rest at a +180 bps profit target; hard stop at -175 bps;
-//       time stop after 960 bars. A 5-bar cooldown follows every exit.
+//       a third at +200 bps, the rest at a profit target (+220 bps NVDAX,
+//       +180 bps TSLAX — NVDAX's bounces run further); hard stop at
+//       -175 bps; time stop after 960 bars. A 5-bar cooldown follows
+//       every exit.
 //   QQQX / SPYX are left alone: their 60-bar moves barely exceed the
 //   ~42 bps round-trip cost, so dip-buying them is fee-negative.
 //
@@ -30,8 +32,7 @@ const BB_Z_MAX = -1.8;
 const SNAP_BARS = 10;
 const SNAP_BPS = -50; // 10-bar return at or below this buys the plunge
 const SIZE_BPS = 5000; // buy up to 50% of equity per symbol
-const STAGE_BPS = [75, 120, 160]; // sell a third of the position at each
-const TARGET_BPS = 180; // sell the rest here
+const STAGE_BPS = [75, 120, 160, 200]; // sell a third of the position at each
 const STOP_BPS = -175; // hard stop on the average fill price
 const TIME_STOP_BARS = 960;
 const COOLDOWN_BARS = 5;
@@ -39,6 +40,10 @@ const MAX_SLIPPAGE_BPS = 300;
 const TRADE_SYMBOLS = ['NVDAX', 'TSLAX'] as const;
 
 type Sym = (typeof TRADE_SYMBOLS)[number];
+
+// Profit target per symbol: NVDAX's bounces run further than TSLAX's,
+// so its last third rides to +220 bps while TSLAX's exits at +180 bps.
+const TARGET_BPS: Record<Sym, number> = { NVDAX: 220, TSLAX: 180 };
 
 // ------------------------------------------------------- per-symbol state
 interface SymState {
@@ -191,7 +196,7 @@ await runBars({
             orders.push({ side: 'sell', symbol, qty: third, max_slippage_bps: MAX_SLIPPAGE_BPS });
             s.stagesDone += 1;
           }
-        } else if (retBps >= TARGET_BPS) {
+        } else if (retBps >= TARGET_BPS[symbol]) {
           orders.push({ side: 'sell', symbol, qty: heldQty, max_slippage_bps: MAX_SLIPPAGE_BPS });
         } else if (retBps <= STOP_BPS || age >= TIME_STOP_BARS) {
           orders.push({ side: 'sell', symbol, qty: heldQty, max_slippage_bps: MAX_SLIPPAGE_BPS });
